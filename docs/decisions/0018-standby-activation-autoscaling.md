@@ -8,7 +8,7 @@ The load balancer has a per-backend backup flag. The SDK documents that a backen
 
 ## Decision
 
-The second application node is a backup backend, and a controller on the original application host activates it by load. This is activation of a standby, not instance-pool autoscaling: no instance is created or destroyed, and the second node runs whether it is active or not.
+The second application node is a backup backend, and a controller on the original application host activates it by load. This is activation of a standby, not instance-pool autoscaling: no instance is created or destroyed, and the second node runs whether it is active or not. The update call that applies the change currently fails; see [Status and known limitation](#status-and-known-limitation).
 
 [`ops/controller/controller.py`](../../ops/controller/controller.py) samples CPU from `/proc/stat` and changes only the second node's `is_backup`. Utilization is `1 - (idle + iowait) / total`, from deltas of the aggregate `cpu` line.
 
@@ -41,6 +41,34 @@ See [Deployment](../deployment.md#standby-activation-controller).
 - The flapping rule limits the scale-in threshold, and it depends on the load splitting roughly in half. The 5-tuple hash need not split evenly ([ADR 0017](0017-network-load-balancer.md)).
 - While the flag is set, the original application host serves all traffic, and the second node receives traffic only if the original host fails the health check.
 - If the original application host fails, the controller stops with it and the flag stays as it was. Traffic moving to a backup is then the load balancer's behavior, not the controller's.
-- A first start with the flag clear needs no manual step: a full scale-in window of low load sets it.
+- By design, a first start with the flag clear needs no manual step: a full scale-in window of low load sets it. This applies only when the update call is authorized; currently the operator sets the flag ([Status and known limitation](#status-and-known-limitation)).
 - The controller holds cooldown and windows in memory, so a restart forgets a recent change and starts with empty windows.
-- The dynamic group and the policy that authorize the controller are configured in OCI and are not in the repository.
+- The dynamic group and the policy that authorize the controller are configured in OCI and are not in the repository. The deployed policy statement is `use network-load-balancers in tenancy`, which is scoped to the whole tenancy.
+
+## Status and known limitation
+
+**The decision logic is verified live.** With a load of 1000 requests per second sent to the single active node, the controller logged `scale_out` within about 10 s of the load starting, and decided `scale_in` after the load ended.
+
+**Applying the decision fails.** The `UpdateBackend` call made with the original application host's instance principal returns HTTP 404 `NotAuthorizedOrNotFound`. `GetBackend` and `GetBackendHealth` succeed with the same principal. On this error the controller fails static with backoff, as described above, and the backend's flag does not change.
+
+**Isolation.** The failure was reproduced with direct SDK calls, outside the controller:
+
+- The SDK signature of the update was checked: `network_load_balancer_id`, `update_backend_details`, `backend_set_name`, `backend_name`. Keyword and positional calls fail identically.
+- An idempotent write, `is_backup` set to its current value, fails the same way.
+- Two policy variations were tested, each followed by a timestamped wait for propagation: `use network-load-balancers in tenancy` alone, which is the deployed statement; and the two statements `manage network-load-balancers in tenancy` and `use virtual-network-family in tenancy` together. The write failed under each. The deployed statement is the original `use network-load-balancers in tenancy`.
+- The same write succeeds from the OCI Cloud Shell CLI with a user's credentials.
+
+The cause is not established.
+
+**Consequence.** The operator applies the flag change with the OCI CLI when the controller logs `scale_out` or `scale_in`: `--is-backup false` for `scale_out`, `--is-backup true` for `scale_in`. The API replaces all four fields of the backend, so `--weight`, `--is-drain` and `--is-offline` are set to the values the backend currently has:
+
+```bash
+oci nlb backend update \
+  --network-load-balancer-id <network load balancer id> \
+  --backend-set-name <backend set name> \
+  --backend-name <backend name> \
+  --is-backup true|false \
+  --weight <current weight> \
+  --is-drain <current is_drain> \
+  --is-offline <current is_offline>
+```
