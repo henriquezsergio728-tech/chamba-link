@@ -10,6 +10,11 @@ export const RATE_LIMITS = {
   LOGIN_EMAIL: { limit: 10, windowSeconds: 900 },
   REGISTER_IP: { limit: 10, windowSeconds: 3600 },
   BOOKING_CLIENT: { limit: 20, windowSeconds: 3600 },
+  MFA_LOGIN_IP: { limit: 30, windowSeconds: 900 },
+  // POST /auth/mfa/enroll/verify and POST /auth/mfa/disable share this rule.
+  MFA_IP: { limit: 10, windowSeconds: 900 },
+  // Not a limit: counts failed MFA logins per account so that mfa.login.failed is written once per account and window.
+  MFA_FAILURE_AUDIT: { limit: 1, windowSeconds: 900 },
 } as const satisfies Record<string, Rule>;
 
 const PRUNE_AFTER_MS = 24 * 60 * 60 * 1000;

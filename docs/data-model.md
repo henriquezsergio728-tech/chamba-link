@@ -8,6 +8,7 @@ The schema is defined in [`api/src/db/schema.ts`](../api/src/db/schema.ts) and c
 | --- | --- |
 | `account_role` | `provider`, `client` |
 | `booking_status` | `pending`, `confirmed`, `declined`, `cancelled`, `expired`, `completed` |
+| `mfa_status` | `pending`, `active` |
 
 ## Tables
 
@@ -65,6 +66,44 @@ The schema is defined in [`api/src/db/schema.ts`](../api/src/db/schema.ts) and c
 
 `token_hash` is the hex SHA-256 of the session cookie's token, 64 characters. The token itself is not stored. The API sets `expires_at` to 30 days after creation and treats a row whose `expires_at` has passed as no session.
 
+### `account_mfa`
+
+| Column | Type | Constraints |
+| --- | --- | --- |
+| `account_id` | `uuid` | Primary key, foreign key to `accounts.id` `ON DELETE CASCADE` |
+| `secret` | `text` | Not null |
+| `status` | `mfa_status` | Not null, default `pending` |
+| `last_used_step` | `bigint` | Nullable |
+| `created_at` | `timestamp with time zone` | Not null, default `now()` |
+| `activated_at` | `timestamp with time zone` | Nullable; not null while `status` is `active` (`account_mfa_active_activated_at`) |
+
+One TOTP factor per account. `secret` is the base32 shared secret, 32 characters for 20 random bytes, stored unencrypted; see [ADR 0019](decisions/0019-totp-mfa.md#consequences). A `pending` row is replaced by `DELETE` and `INSERT` when enrollment restarts. `last_used_step` is the 30-second step of the last accepted code; a code is accepted only for a higher step, with `UPDATE ... WHERE last_used_step IS NULL OR last_used_step < $step RETURNING`.
+
+### `account_recovery_codes`
+
+| Column | Type | Constraints |
+| --- | --- | --- |
+| `id` | `uuid` | Primary key, default `gen_random_uuid()` |
+| `account_id` | `uuid` | Not null, foreign key to `accounts.id` `ON DELETE CASCADE` |
+| `code_hash` | `text` | Not null |
+| `used_at` | `timestamp with time zone` | Nullable |
+| `created_at` | `timestamp with time zone` | Not null, default `now()` |
+
+`account_recovery_codes_account_id_code_hash_key` is `UNIQUE (account_id, code_hash)`. `code_hash` is the hex SHA-256 of the code in lower case without spaces or hyphens; the code itself is returned once, by `POST /v1/auth/mfa/enroll/verify`, and not stored. A code is used with `UPDATE ... SET used_at = ... WHERE used_at IS NULL`.
+
+### `mfa_challenges`
+
+| Column | Type | Constraints |
+| --- | --- | --- |
+| `id` | `uuid` | Primary key, default `gen_random_uuid()` |
+| `token_hash` | `text` | Not null, unique |
+| `account_id` | `uuid` | Not null, foreign key to `accounts.id` `ON DELETE CASCADE`, index `mfa_challenges_account_id_idx` |
+| `attempts` | `integer` | Not null, default `0` |
+| `expires_at` | `timestamp with time zone` | Not null |
+| `created_at` | `timestamp with time zone` | Not null, default `now()` |
+
+A row is the second step of a login for an account with an active factor. `token_hash` is the hex SHA-256 of the `mfaToken` returned by `POST /v1/auth/login`. The API sets `expires_at` 5 minutes after creation, counts each `POST /v1/auth/mfa/login` attempt in `attempts` before checking the code, accepts at most 5, and deletes the row on success or after the fifth failure. Expired rows of an account are deleted when its next challenge is created.
+
 ### `audit_log`
 
 | Column | Type | Constraints |
@@ -82,10 +121,14 @@ The schema is defined in [`api/src/db/schema.ts`](../api/src/db/schema.ts) and c
 | `event` | `actor_account_id` | `metadata` |
 | --- | --- | --- |
 | `account.registered` | The new account | `{"role": ...}` |
-| `auth.login.succeeded` | The account | `{}` |
+| `auth.login.succeeded` | The account | `{}`, or `{"mfa": true}` when written by `POST /v1/auth/mfa/login` |
 | `auth.login.failed` | `null` | `{"emailSha256": ...}`, the hex SHA-256 of the lowercased email |
 | `auth.logout` | The session's account | `{}` |
-| `auth.rate_limited` | `null` | `{"scope": "login-ip" \| "login-email" \| "register-ip"}` |
+| `auth.rate_limited` | `null` | `{"scope": "login-ip" \| "login-email" \| "register-ip" \| "mfa-login-ip" \| "mfa-ip"}` |
+| `mfa.enrolled` | The account | `{}` |
+| `mfa.disabled` | The account | `{}` |
+| `mfa.login.failed` | The challenge's account | `{"challengeId": ...}`; written once per account and window |
+| `mfa.recovery_used` | The account | `{"recoveryCodeId": ...}`; written after `auth.login.succeeded` in the same transaction |
 | `provider.profile.updated` | The provider | `{}` |
 | `provider.service.created`, `provider.service.updated`, `provider.service.deactivated` | The provider | `{"serviceId": ...}` |
 | `provider.availability.replaced` | The provider | `{}` |
@@ -98,6 +141,8 @@ The schema is defined in [`api/src/db/schema.ts`](../api/src/db/schema.ts) and c
 
 Provider and booking events hold ids only, never text a provider or client wrote. `provider.service.deactivated` is written only when the service was active. `booking.rate_limited` is written once per account and window.
 
+MFA events hold ids only, never a secret, a code, a recovery code, a token or a hash of one. `mfa.login.failed` is written for the first failed `POST /v1/auth/mfa/login` of an account in a 15-minute window, counted under the `rate_limits` key `mfa-failed:account:<account id>`; a request whose token names no live challenge writes no row. See [ADR 0019](decisions/0019-totp-mfa.md#decision).
+
 `auth.logout` is written only when the cookie named a session that was deleted. `auth.rate_limited` is written once per rate-limit key and window; see [ADR 0010](decisions/0010-rate-limiting.md#decision).
 
 ### `rate_limits`
@@ -108,7 +153,7 @@ Provider and booking events hold ids only, never text a provider or client wrote
 | `window_start` | `timestamp with time zone` | Not null, part of the primary key, index `rate_limits_window_start_idx` |
 | `count` | `integer` | Not null |
 
-The primary key `rate_limits_pkey` is `(key, window_start)`. Each row counts the hits for one key in one fixed window. Keys are `login:ip:<client>`, `register:ip:<client>`, `login:email:<hex SHA-256 of the lowercased email>` and `booking:account:<account id>`, where `<client>` is an IPv4 address or an IPv6 /64 such as `2001:db8:0:1/64`. The API computes `window_start` from its own clock and increments `count` with `INSERT ... ON CONFLICT (key, window_start) DO UPDATE SET count = rate_limits.count + 1`. Rows whose `window_start` is more than 24 hours old are deleted by a sampled request; `rate_limits_window_start_idx` serves that deletion. See [ADR 0010](decisions/0010-rate-limiting.md).
+The primary key `rate_limits_pkey` is `(key, window_start)`. Each row counts the hits for one key in one fixed window. Keys are `login:ip:<client>`, `register:ip:<client>`, `mfa-login:ip:<client>`, `mfa:ip:<client>`, `login:email:<hex SHA-256 of the lowercased email>`, `booking:account:<account id>` and `mfa-failed:account:<account id>`, where `<client>` is an IPv4 address or an IPv6 /64 such as `2001:db8:0:1/64`. The API computes `window_start` from its own clock and increments `count` with `INSERT ... ON CONFLICT (key, window_start) DO UPDATE SET count = rate_limits.count + 1`. Rows whose `window_start` is more than 24 hours old are deleted by a sampled request; `rate_limits_window_start_idx` serves that deletion. See [ADR 0010](decisions/0010-rate-limiting.md).
 
 ### `provider_profiles`
 
@@ -185,6 +230,16 @@ Granted by migration `20261102225353_provider-catalog`, which creates the tables
 | `availability_rules` | `SELECT`, `INSERT`, `DELETE` |
 | `time_off` | `SELECT`, `INSERT`, `DELETE` |
 | `bookings` | `SELECT`, for the slots query. `20261102231916_bookings-lifecycle` adds `INSERT` and `UPDATE` on `status` and `updated_at` |
+
+### Privileges of `chambalink_app` on the MFA tables
+
+Granted by migration `20261202214614_mfa-totp`, which creates the tables:
+
+| Table | Privileges |
+| --- | --- |
+| `account_mfa` | `SELECT`, `INSERT`, `DELETE`; `UPDATE` on `status`, `activated_at`, `last_used_step` |
+| `account_recovery_codes` | `SELECT`, `INSERT`, `DELETE`; `UPDATE` on `used_at` |
+| `mfa_challenges` | `SELECT`, `INSERT`, `DELETE`; `UPDATE` on `attempts` |
 
 ## The `during` column
 

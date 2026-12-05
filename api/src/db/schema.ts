@@ -28,6 +28,7 @@ export const tstzrange = customType<{ data: string; driverData: string }>({
 
 export const accountRole = pgEnum('account_role', ['provider', 'client']);
 export const bookingStatus = pgEnum('booking_status', ['pending', 'confirmed', 'declined', 'cancelled', 'expired', 'completed']);
+export const mfaStatus = pgEnum('mfa_status', ['pending', 'active']);
 
 // accounts_id_role_key is the target of provider_profiles' composite foreign key, which limits profiles to providers.
 export const accounts = pgTable(
@@ -189,4 +190,46 @@ export const bookings = pgTable(
     index('bookings_client_id_created_at_idx').on(t.clientId, t.createdAt, t.id),
     index('bookings_provider_id_created_at_idx').on(t.providerId, t.createdAt, t.id),
   ],
+);
+
+// One TOTP factor per account. secret is the base32 shared secret, stored as is: the deployment holds no key to encrypt
+// it with (ADR 0019). A code is accepted only for a step above last_used_step, so each code works once.
+export const accountMfa = pgTable(
+  'account_mfa',
+  {
+    accountId: uuid('account_id').primaryKey().references(() => accounts.id, { onDelete: 'cascade' }),
+    secret: text('secret').notNull(),
+    status: mfaStatus('status').notNull().default('pending'),
+    lastUsedStep: bigint('last_used_step', { mode: 'number' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    activatedAt: timestamp('activated_at', { withTimezone: true }),
+  },
+  (t) => [check('account_mfa_active_activated_at', sql`${t.status} <> 'active' OR ${t.activatedAt} IS NOT NULL`)],
+);
+
+// code_hash is the hex SHA-256 of the normalized code; the code itself is shown once and never stored.
+export const accountRecoveryCodes = pgTable(
+  'account_recovery_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    accountId: uuid('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('account_recovery_codes_account_id_code_hash_key').on(t.accountId, t.codeHash)],
+);
+
+// The second step of a login for an account with MFA. token_hash is the hex SHA-256 of the mfaToken returned by login.
+export const mfaChallenges = pgTable(
+  'mfa_challenges',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tokenHash: text('token_hash').notNull().unique(),
+    accountId: uuid('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('mfa_challenges_account_id_idx').on(t.accountId)],
 );
