@@ -1,0 +1,227 @@
+/* Catalog, booking and provider views of /app/.
+   Colors come from the semantic --color-* tokens of /styles/tokens.css; a booking status badge uses the
+   --status-<status>-bg/-fg pair of its own status. Every text/background combination is a pair in
+   web/test/pairs.mjs. No color values are defined here. */
+
+h3 {
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: var(--text-lg);
+  line-height: var(--leading-tight);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.lead {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.prose {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.state {
+  padding: var(--space-3) 0;
+}
+
+.state-error {
+  font-weight: var(--weight-bold);
+}
+
+/* Catalog filters and card lists */
+
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: var(--space-4);
+  align-items: end;
+}
+
+.cards {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: var(--space-4);
+}
+
+.service-card h2,
+.booking-card h2 {
+  font-size: var(--text-lg);
+}
+
+.service-card > .button,
+.booking-card > .button {
+  margin-top: auto;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.tag {
+  display: inline-block;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
+  font-weight: var(--weight-bold);
+}
+
+.tag-on {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.price {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+/* Booking statuses: each badge uses the background and text tokens of its own status, a pair in pairs.mjs. */
+
+.status-badge {
+  display: inline-block;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
+}
+
+.status-pending {
+  background: var(--status-pending-bg);
+  color: var(--status-pending-fg);
+}
+
+.status-confirmed {
+  background: var(--status-confirmed-bg);
+  color: var(--status-confirmed-fg);
+}
+
+.status-declined {
+  background: var(--status-declined-bg);
+  color: var(--status-declined-fg);
+}
+
+.status-cancelled {
+  background: var(--status-cancelled-bg);
+  color: var(--status-cancelled-fg);
+}
+
+.status-expired {
+  background: var(--status-expired-bg);
+  color: var(--status-expired-fg);
+}
+
+.status-completed {
+  background: var(--status-completed-bg);
+  color: var(--status-completed-fg);
+}
+
+/* Slot picker: each free time is a radio button drawn as a chip. */
+
+.slot-day,
+.day {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.slot-day legend,
+.day legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+}
+
+.slot-day legend::first-letter {
+  text-transform: uppercase;
+}
+
+.slot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+  gap: var(--space-2);
+}
+
+.slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--touch-min);
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--color-input-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+}
+
+.slot input {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+
+.slot:has(input:checked) {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  border-color: var(--color-primary);
+}
+
+.slot:has(input:focus-visible) {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* In-page confirmation for actions that cannot be undone */
+
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 2px solid var(--color-danger);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+/* Weekly hours editor */
+
+.rule-list {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.day + .day {
+  padding-top: var(--space-4);
+  border-top: var(--border-width) solid var(--color-border);
+}

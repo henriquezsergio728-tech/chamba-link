@@ -3,17 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ChambaLink · Tu cuenta</title>
+  <title>ChambaLink</title>
   <meta name="theme-color" content="#fefae0">
   <link rel="icon" href="/brand/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/tokens.css">
   <link rel="stylesheet" href="/app/app.css">
+  <link rel="stylesheet" href="/app/controls.css">
+  <link rel="stylesheet" href="/app/account.css">
+  <link rel="stylesheet" href="/app/views.css">
   <script type="module" src="/app/app.js"></script>
 </head>
 <body>
   <div class="page">
     <header class="top">
-      <p class="brand"><img src="/brand/mark.svg" alt="" width="45" height="24"><span>chamba<span class="brand-link">link</span></span></p>
+      <a class="brand" href="#/"><img src="/brand/mark.svg" alt="" width="45" height="24"><span>chamba<span class="brand-link">link</span></span></a>
+      <nav aria-label="Principal"><ul class="nav" data-nav></ul></nav>
     </header>
 
     <main>
@@ -21,13 +25,16 @@
       <p class="alert" role="alert" data-region="error"></p>
       <p class="notice" role="status" data-region="status"></p>
 
-      <section class="screen" data-screen="loading" aria-labelledby="t-loading">
-        <h1 id="t-loading" tabindex="-1">Cargando tu cuenta…</h1>
+      <section class="screen" data-view="loading" aria-labelledby="t-loading">
+        <h1 id="t-loading" tabindex="-1">Cargando…</h1>
       </section>
 
-      <!-- 1. Signed out -->
-      <section class="screen" data-screen="signed-out" aria-labelledby="t-signed-out" hidden>
-        <h1 id="t-signed-out" tabindex="-1">Tu cuenta en ChambaLink</h1>
+      <!-- Views built by the modules (catalog, bookings, provider pages) go in here. -->
+      <section class="screen" data-view="page" hidden></section>
+
+      <!-- #/signin: sign in or create an account -->
+      <section class="screen" data-view="signin" aria-labelledby="t-signin" hidden>
+        <h1 id="t-signin" tabindex="-1">Ingresá a ChambaLink</h1>
 
         <div class="tabs" role="tablist" aria-label="Ingresar o crear cuenta">
           <button type="button" class="tab" role="tab" id="tab-login" aria-controls="panel-login" aria-selected="true">Ingresar</button>
@@ -79,8 +86,8 @@
         </div>
       </section>
 
-      <!-- 2. Second factor -->
-      <section class="screen" data-screen="mfa" aria-labelledby="t-mfa" hidden>
+      <!-- #/signin, second step of a login with two-step verification -->
+      <section class="screen" data-view="mfa" aria-labelledby="t-mfa" hidden>
         <h1 id="t-mfa" tabindex="-1">Verificación en dos pasos</h1>
         <div class="card">
           <form class="form" data-form="mfa">
@@ -103,36 +110,19 @@
         </div>
       </section>
 
-      <!-- 3. Signed in -->
-      <section class="screen" data-screen="signed-in" aria-labelledby="t-signed-in" hidden>
-        <div class="heading-row">
-          <h1 id="t-signed-in" tabindex="-1" data-field="displayName"></h1>
-          <button type="button" class="button button-quiet" data-action="logout">Cerrar sesión</button>
-        </div>
+      <!-- #/account: the account's data and two-step verification -->
+      <section class="screen" data-view="account" aria-labelledby="t-account" hidden>
+        <h1 id="t-account" tabindex="-1">Tu cuenta</h1>
 
         <div class="card">
           <h2>Tus datos</h2>
           <dl class="facts">
+            <div><dt>Nombre</dt><dd data-field="displayName"></dd></div>
             <div><dt>Correo</dt><dd data-field="email"></dd></div>
             <div><dt>Tipo de cuenta</dt><dd><span class="role-badge" data-field="role"></span></dd></div>
           </dl>
         </div>
 
-        <div class="card" data-provider-profile hidden>
-          <h2>Tu perfil de proveedor</h2>
-          <p data-profile-state="loading">Cargando tu perfil…</p>
-          <p data-profile-state="empty" hidden>Todavía no tenés un perfil de proveedor.</p>
-          <dl class="facts" data-profile-state="ready" hidden>
-            <div><dt>Titular</dt><dd data-profile="headline"></dd></div>
-            <div><dt>Descripción</dt><dd data-profile="bio"></dd></div>
-            <div><dt>Departamento</dt><dd data-profile="department"></dd></div>
-            <div><dt>Municipio</dt><dd data-profile="municipality"></dd></div>
-            <div><dt>WhatsApp</dt><dd data-profile="whatsapp"></dd></div>
-            <div><dt>Última actualización</dt><dd data-profile="updatedAt"></dd></div>
-          </dl>
-        </div>
-
-        <!-- 4. Security -->
         <div class="card" data-security aria-labelledby="t-security" role="region">
           <h2 id="t-security" tabindex="-1">Verificación en dos pasos</h2>
 

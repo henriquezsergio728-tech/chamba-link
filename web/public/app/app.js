@@ -1,262 +1,217 @@
-// Account pages: sign in, create an account, the second step of a login, and the signed-in view.
-// One page; screens are sections shown and hidden by the data-screen attribute.
+// Entry module and shell: the navigation, the hash router, the session and role guards, and the shared message
+// regions. Each view is a module that builds its part of the page; app.js decides which one runs.
 
+import { createAccountScreens } from "./account.js";
 import { api } from "./api.js";
-import { $, $$, busy, clearMessages, showError, showOnly, showStatus } from "./dom.js";
+import { availabilityView } from "./provider-availability.js";
+import { bookingFlowView } from "./booking-flow.js";
+import { bookingView, bookingsView } from "./bookings.js";
+import { catalogView } from "./catalog.js";
+import { $, busy, clearMessages, el, showError, showOnly, showStatus } from "./dom.js";
 import { CODE_MESSAGES, messageFor } from "./messages.js";
-import { createSecurityPanel } from "./security.js";
+import { profileView } from "./provider-profile.js";
+import { providerView } from "./provider-page.js";
+import { servicesView } from "./provider-services.js";
+import { timeOffView } from "./provider-timeoff.js";
+import { buildHash, isUuid, matchRoute, parseHash } from "./router.js";
 
-const ROLE_LABELS = { client: "Cliente", provider: "Proveedor" };
+// access: "public" for anyone; "guest" only when signed out; "session" for any account; "client" or "provider" for
+// that role. ids are params that must be UUIDs. A static view is markup in index.html; view builds the page.
+const ROUTES = [
+  { pattern: "/", access: "public", view: catalogView, title: "Servicios" },
+  { pattern: "/signin", access: "guest", static: "signin", title: "Ingresar" },
+  { pattern: "/account", access: "session", static: "account", title: "Tu cuenta" },
+  { pattern: "/bookings", access: "session", view: bookingsView, title: "Citas" },
+  { pattern: "/bookings/:id", access: "session", view: bookingView, ids: ["id"], title: "Cita" },
+  { pattern: "/book/:providerId/:serviceId", access: "client", view: bookingFlowView, ids: ["providerId", "serviceId"], title: "Reservar" },
+  { pattern: "/provider/profile", access: "provider", view: profileView, title: "Tu perfil" },
+  { pattern: "/provider/services", access: "provider", view: servicesView, title: "Tus servicios" },
+  { pattern: "/provider/availability", access: "provider", view: availabilityView, title: "Tu horario" },
+  { pattern: "/provider/time-off", access: "provider", view: timeOffView, title: "Tu tiempo libre" },
+  { pattern: "/provider/:id", access: "public", view: providerView, ids: ["id"], title: "Proveedor" },
+];
 
-// The department slugs of api/src/domain.ts.
-const DEPARTMENT_LABELS = {
-  ahuachapan: "Ahuachapán",
-  "santa-ana": "Santa Ana",
-  sonsonate: "Sonsonate",
-  chalatenango: "Chalatenango",
-  "la-libertad": "La Libertad",
-  "san-salvador": "San Salvador",
-  cuscatlan: "Cuscatlán",
-  "la-paz": "La Paz",
-  cabanas: "Cabañas",
-  "san-vicente": "San Vicente",
-  usulutan: "Usulután",
-  "san-miguel": "San Miguel",
-  morazan: "Morazán",
-  "la-union": "La Unión",
+const NAV = {
+  guest: [
+    ["#/", "Servicios"],
+    ["#/signin", "Ingresar"],
+  ],
+  client: [
+    ["#/", "Servicios"],
+    ["#/bookings", "Mis citas"],
+    ["#/account", "Mi cuenta"],
+  ],
+  provider: [
+    ["#/bookings", "Citas"],
+    ["#/provider/profile", "Perfil"],
+    ["#/provider/services", "Servicios"],
+    ["#/provider/availability", "Horario"],
+    ["#/provider/time-off", "Tiempo libre"],
+    ["#/account", "Mi cuenta"],
+  ],
 };
 
-const dateFormat = new Intl.DateTimeFormat("es-SV", { dateStyle: "long", timeStyle: "short", timeZone: "America/El_Salvador" });
+// Session state, in module variables only: the signed-in account (null when signed out), the route a guard sent to
+// sign-in, and a message to show after the next route change.
+let account = null;
+let pendingRoute = null;
+let flash = null;
+let generation = 0;
 
-const isApiError = (error, code) => error?.name === "ApiError" && error.code === code;
+const pageView = $('[data-view="page"]');
+const nav = $("[data-nav]");
 
-// The token of the login waiting for its second factor. Kept only in this variable: never stored or logged.
-let mfaToken = null;
-
-const security = createSecurityPanel({ onSessionEnded: sessionEnded });
-
-function showScreen(name) {
-  showOnly(document, "data-screen", name);
-  $(`[data-screen="${name}"] h1`).focus();
-}
-
-// Tabs
-
-const tabs = $$('[role="tab"]');
-
-function selectTab(tab, focus = true) {
-  for (const t of tabs) {
-    const selected = t === tab;
-    t.setAttribute("aria-selected", String(selected));
-    t.tabIndex = selected ? 0 : -1;
-    $(`#${t.getAttribute("aria-controls")}`).hidden = !selected;
-  }
-  if (focus) tab.focus();
-}
-
-for (const tab of tabs) {
-  tab.addEventListener("click", () => {
-    clearMessages();
-    selectTab(tab);
-  });
-  // Arrow keys, Home and End move between tabs, as in the WAI-ARIA tabs pattern.
-  tab.addEventListener("keydown", (event) => {
-    const i = tabs.indexOf(tab);
-    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    selectTab(tabs[(next + tabs.length) % tabs.length]);
-  });
-}
-
-// Signed out
-
-const loginForm = $('[data-form="login"]');
-const registerForm = $('[data-form="register"]');
-
-function showSignedOut() {
-  mfaToken = null;
-  security.clearSecrets();
-  loginForm.reset();
-  registerForm.reset();
-  resetMfaForm();
-  selectTab(tabs[0], false);
-  showScreen("signed-out");
-}
-
-loginForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  clearMessages();
-  const data = new FormData(loginForm);
-  try {
-    const result = await busy(loginForm, () => api.login(String(data.get("email") ?? "").trim(), String(data.get("password") ?? "")));
-    $("#login-password").value = "";
-    if (result?.mfaRequired === true && typeof result.mfaToken === "string") {
-      mfaToken = result.mfaToken;
-      resetMfaForm();
-      showScreen("mfa");
-      return;
-    }
-    signedIn(result.account, false);
-  } catch (error) {
-    showError(messageFor(error, "login"));
-    $("#login-password").select();
-  }
-});
-
-registerForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  clearMessages();
-  const data = new FormData(registerForm);
-  const fields = {
-    email: String(data.get("email") ?? "").trim(),
-    password: String(data.get("password") ?? ""),
-    displayName: String(data.get("displayName") ?? "").trim(),
-    role: String(data.get("role") ?? ""),
-  };
-  try {
-    const result = await busy(registerForm, () => api.register(fields));
-    signedIn(result.account, false);
-  } catch (error) {
-    showError(messageFor(error, "login"));
-  }
-});
-
-// Second factor
-
-const mfaForm = $('[data-form="mfa"]');
-const mfaToggle = $('[data-action="mfa-toggle"]');
-const codeInput = $("#mfa-code");
-const recoveryInput = $("#mfa-recovery");
-
-// The hidden field is disabled, so it is neither required nor submitted.
-function useRecovery(on) {
-  mfaToggle.setAttribute("aria-pressed", String(on));
-  mfaToggle.textContent = on ? "Usar el código de la app" : "Usar un código de recuperación";
-  $('[data-mfa-field="code"]').hidden = on;
-  $('[data-mfa-field="recovery"]').hidden = !on;
-  codeInput.disabled = on;
-  codeInput.required = !on;
-  recoveryInput.disabled = !on;
-  recoveryInput.required = on;
-}
-
-function resetMfaForm() {
-  mfaForm.reset();
-  useRecovery(false);
-}
-
-mfaToggle.addEventListener("click", () => {
-  clearMessages();
-  const on = mfaToggle.getAttribute("aria-pressed") !== "true";
-  useRecovery(on);
-  (on ? recoveryInput : codeInput).focus();
-});
-
-mfaForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  clearMessages();
-  if (!mfaToken) {
-    showSignedOut();
-    return;
-  }
-  const recovery = mfaToggle.getAttribute("aria-pressed") === "true";
-  const factor = recovery ? { recoveryCode: recoveryInput.value.trim() } : { code: codeInput.value.trim() };
-  try {
-    const result = await busy(mfaForm, () => api.mfaLogin(mfaToken, factor));
-    mfaToken = null;
-    resetMfaForm();
-    signedIn(result.account, true);
-  } catch (error) {
-    // A wrong code, a used recovery code and a challenge the server has deleted all answer the same error, so the
-    // user stays here and can go back to the password step.
-    showError(messageFor(error, "mfa"));
-    const input = recovery ? recoveryInput : codeInput;
-    input.value = "";
-    input.focus();
-  }
-});
-
-$('[data-action="mfa-restart"]').addEventListener("click", () => {
-  clearMessages();
-  showSignedOut();
-});
-
-// Signed in
-
-const profileCard = $("[data-provider-profile]");
-
-function signedIn(account, signedInWithMfa) {
-  $('[data-field="displayName"]').textContent = account.displayName;
-  $('[data-field="email"]').textContent = account.email;
-  const badge = $('[data-field="role"]');
-  badge.textContent = ROLE_LABELS[account.role] ?? account.role;
-  badge.classList.toggle("role-badge-provider", account.role === "provider");
-  security.reset(signedInWithMfa);
-  profileCard.hidden = account.role !== "provider";
-  showScreen("signed-in");
-  if (account.role === "provider") loadProfile();
-}
-
-function setProfile(key, text) {
-  $(`[data-profile="${key}"]`, profileCard).textContent = text;
-}
-
-async function loadProfile() {
-  showOnly(profileCard, "data-profile-state", "loading");
-  try {
-    const { profile } = await api.providerProfile();
-    setProfile("headline", profile.headline);
-    setProfile("bio", profile.bio || "Sin descripción.");
-    setProfile("department", DEPARTMENT_LABELS[profile.department] ?? profile.department);
-    setProfile("municipality", profile.municipality);
-    setProfile("whatsapp", profile.whatsappE164 ?? "Sin número.");
-    const updated = new Date(profile.updatedAt);
-    setProfile("updatedAt", Number.isNaN(updated.getTime()) ? profile.updatedAt : dateFormat.format(updated));
-    showOnly(profileCard, "data-profile-state", "ready");
-  } catch (error) {
-    if (isApiError(error, "PROFILE_NOT_FOUND")) {
-      showOnly(profileCard, "data-profile-state", "empty");
-    } else if (isApiError(error, "UNAUTHENTICATED")) {
-      sessionEnded();
-    } else {
-      // FORBIDDEN means the account is not a provider after all; any other error leaves the card out as well.
-      profileCard.hidden = true;
-      if (!isApiError(error, "FORBIDDEN")) showError(messageFor(error));
-    }
-  }
-}
-
-$('[data-action="logout"]').addEventListener("click", async (event) => {
-  clearMessages();
-  const button = event.currentTarget;
-  button.disabled = true;
-  try {
-    await api.logout();
-    showSignedOut();
-    showStatus("Cerraste sesión.");
-  } catch (error) {
-    showError(messageFor(error));
-  } finally {
-    button.disabled = false;
-  }
+const screens = createAccountScreens({
+  onSignedIn(signedIn, { mfa, created }) {
+    account = signedIn;
+    screens.resetSecurity(mfa);
+    const fallback = account.role === "provider" ? (created ? "#/provider/profile" : "#/bookings") : "#/";
+    const target = pendingRoute ?? fallback;
+    pendingRoute = null;
+    go(target, { status: created ? "Creaste tu cuenta." : "Ingresaste." }, true);
+  },
+  onSessionEnded: sessionEnded,
 });
 
 function sessionEnded() {
-  showSignedOut();
-  showError(CODE_MESSAGES.UNAUTHENTICATED);
+  account = null;
+  screens.signedOut();
+  if (parseHash(location.hash).path !== "/signin") pendingRoute = location.hash || "#/";
+  go("#/signin", { error: CODE_MESSAGES.UNAUTHENTICATED }, true);
 }
 
-// Start: a live session cookie goes straight to the signed-in view.
+// Moves to a hash route. The hashchange event renders it; when the hash is already that route, it renders now.
+function go(hash, message = null, replace = false) {
+  flash = message;
+  if (location.hash === hash) render();
+  else if (replace) location.replace(hash);
+  else location.hash = hash;
+}
+
+function renderNav(path) {
+  const links = NAV[account?.role ?? "guest"] ?? NAV.guest;
+  const items = links.map(([href, text]) => {
+    const link = el("a", { className: "nav-link", text, attrs: { href } });
+    if (href === `#${path}`) link.setAttribute("aria-current", "page");
+    return el("li", {}, [link]);
+  });
+  if (account) {
+    const logout = el("button", { className: "nav-link", text: "Salir", attrs: { type: "button" } });
+    logout.addEventListener("click", () => busy(logout, signOut));
+    items.push(el("li", {}, [logout]));
+  }
+  nav.replaceChildren(...items);
+}
+
+async function signOut() {
+  clearMessages();
+  try {
+    await api.logout();
+  } catch (error) {
+    // An ended session is already what signing out wants.
+    if (!(error?.name === "ApiError" && error.code === "UNAUTHENTICATED")) {
+      showError(messageFor(error));
+      return;
+    }
+  }
+  account = null;
+  pendingRoute = null;
+  screens.signedOut();
+  go("#/", { status: "Cerraste sesión." });
+}
+
+function setTitle(text) {
+  document.title = `${text} · ChambaLink`;
+}
+
+// A view the shell builds itself: a role message or "not found".
+function messageView(root, title, text, href, linkText) {
+  root.append(el("h1", { text: title, attrs: { tabindex: "-1" } }), el("p", { text }), el("a", { className: "button button-quiet", text: linkText, attrs: { href } }));
+}
+
+function render() {
+  const mine = ++generation;
+  const { path, query } = parseHash(location.hash || "#/");
+  clearMessages();
+  if (flash?.error) showError(flash.error);
+  if (flash?.status) showStatus(flash.status);
+  flash = null;
+  renderNav(path);
+
+  const match = matchRoute(ROUTES, path);
+  const route = match?.route;
+  const valid = route && (route.ids ?? []).every((name) => isUuid(match.params[name]));
+
+  if (route && valid && route.access === "guest" && account) return go(account.role === "provider" ? "#/bookings" : "#/", null, true);
+  if (route && valid && route.access !== "public" && route.access !== "guest" && !account) {
+    pendingRoute = location.hash;
+    return go("#/signin", { status: "Ingresá para continuar. Después te llevamos a donde ibas." }, true);
+  }
+
+  if (route?.static) {
+    const step = route.static === "signin" ? screens.signInStep() : route.static;
+    if (step === "account") screens.showAccount(account);
+    showOnly(document, "data-view", step);
+    setTitle(route.title);
+    $(`[data-view="${step}"] h1`).focus();
+    return;
+  }
+
+  const root = el("div", { className: "screen" });
+  pageView.replaceChildren(root);
+  showOnly(document, "data-view", "page");
+  setTitle(route?.title ?? "Página no encontrada");
+
+  if (!route || !valid) {
+    messageView(root, "No encontramos esta página", "El enlace puede estar incompleto o ser de una versión anterior.", "#/", "Ir a los servicios");
+  } else if ((route.access === "client" || route.access === "provider") && account.role !== route.access) {
+    const forClients = route.access === "client";
+    messageView(
+      root,
+      forClients ? "Esta parte es para cuentas de cliente" : "Esta parte es para cuentas de proveedor",
+      forClients
+        ? "Tu cuenta es de proveedor, así que no puede reservar citas. Para reservar, ingresá con una cuenta de cliente."
+        : "Tu cuenta es de cliente. Para ofrecer servicios hace falta una cuenta de proveedor.",
+      forClients ? "#/bookings" : "#/",
+      forClients ? "Ir a tus citas" : "Ir a los servicios",
+    );
+  } else {
+    const live = () => mine === generation;
+    const ctx = {
+      root,
+      account,
+      params: match.params,
+      query,
+      live,
+      setTitle: (text) => live() && setTitle(text),
+      // Keeps the filters in the address without a new history entry or a re-render.
+      setQuery: (values) => live() && history.replaceState(null, "", buildHash(path, values)),
+      say: (text) => live() && showStatus(text),
+      warn: (text) => live() && showError(text),
+      clear: () => live() && clearMessages(),
+      focusHeading: () => live() && root.querySelector("h1")?.focus(),
+      // Shows the message for an API error; an ended session goes to sign-in and comes back here afterwards.
+      fail(error, context) {
+        if (!live()) return;
+        if (error?.name === "ApiError" && error.code === "UNAUTHENTICATED") sessionEnded();
+        else showError(messageFor(error, context));
+      },
+    };
+    route.view(ctx).catch((error) => ctx.fail(error));
+  }
+  root.querySelector("h1")?.focus();
+}
 
 async function start() {
   try {
-    const { account } = await api.me();
-    signedIn(account, false);
+    ({ account } = await api.me());
+    screens.resetSecurity(false);
   } catch (error) {
-    showSignedOut();
-    if (!isApiError(error, "UNAUTHENTICATED")) showError(messageFor(error));
+    account = null;
+    if (!(error?.name === "ApiError" && error.code === "UNAUTHENTICATED")) flash = { error: messageFor(error, "account") };
   }
+  window.addEventListener("hashchange", render);
+  render();
 }
 
 start();
