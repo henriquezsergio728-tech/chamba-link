@@ -608,16 +608,16 @@ sudo bash /opt/chambalink/ops/node/verify.sh
 
 ## Standby activation controller
 
-[`ops/controller/controller.py`](../ops/controller/controller.py) runs on the original application host. While this host's CPU stays high it clears the second application node's backup flag on the network load balancer, so both nodes share traffic. While CPU stays low it sets the flag again. This is activation of a standby, not instance-pool autoscaling: Always Free caps A1 at two instances, and the controller creates no instance. See [ADR 0018](decisions/0018-standby-activation-autoscaling.md).
+[`ops/controller/controller.py`](../ops/controller/controller.py) runs on the original application host. While this host's CPU stays high it clears the second application node's backup flag on the network load balancer, so both nodes share traffic. While CPU stays low it sets the flag again. This is activation of a standby, not instance-pool autoscaling: Always Free caps A1 at two instances, and the controller creates no instance. See [ADR 0018](decisions/0018-standby-activation-autoscaling.md). Applying the change currently fails at the update call, and the operator applies it with the OCI CLI; see [Status and known limitation](decisions/0018-standby-activation-autoscaling.md#status-and-known-limitation).
 
-The commands in this section have not been run on a host.
+The unit has been installed and started on the original application host, and is not enabled at boot. Its update call has not succeeded; see [Controller status and known limitation](#controller-status-and-known-limitation).
 
 ### Controller prerequisites
 
 These are configured in OCI and are not in the repository:
 
 - A dynamic group that matches the original application host.
-- A narrow policy that lets that dynamic group read the network load balancer's backend, backend health and work requests, and update the backend.
+- A policy that grants that dynamic group `use network-load-balancers in tenancy`. The statement is scoped to the whole tenancy, not to the network load balancer.
 
 The backend set's `are_operationally_active_backends_preferred` must be off. With it on, the SDK documents a standby that keeps serving after it has taken over, even when the old active backend is healthy again.
 
@@ -703,7 +703,11 @@ sudo systemctl daemon-reload
 sudo systemctl restart chambalink-controller.service
 ```
 
-Stopping the unit leaves the flag as it is. To change the flag by hand, stop the unit first.
+Stopping the unit leaves the flag as it is.
+
+The running controller does not revert a flag that an operator changed. It reads the backend on the first tick after `CONTROLLER_REFRESH_SECONDS` have passed since its last read, or sooner when a decision needs the flag, but not while it is backing off after an API error. A read that finds a different flag logs `flag_changed`, clears both windows and starts the cooldown; see [Controller logs](#controller-logs). After the cooldown it acts on its own decisions again: when a decision's target differs from the flag, it calls update, which, while the call is authorized, can reverse the operator's change. With the update call failing, as recorded in [Controller status and known limitation](#controller-status-and-known-limitation), the flag stays as the operator set it, and the log shows `api_result` `error` followed by `backoff`.
+
+Stop the unit first when the flag must hold regardless of load, or before changing `weight`, `is_drain` or `is_offline` by hand: an update sends those three fields as read just before it, so a change made in between would be overwritten.
 
 ### Controller logs
 
@@ -731,6 +735,26 @@ Each tick writes one JSON line to stdout. A startup refusal is plain text on std
 `flag_changed` means that a read found a different flag from the last one known, as when an update lands after its timeout or an operator changes the flag. The controller treats it as a change: it clears the windows and starts the cooldown.
 
 The log holds no API message and no work request id, so it holds no OCID.
+
+### Controller status and known limitation
+
+Measured on the original application host; see [ADR 0018](decisions/0018-standby-activation-autoscaling.md#status-and-known-limitation):
+
+- With 1000 requests per second sent to the single active node, the controller logged `scale_out` within about 10 s of the load starting, and decided `scale_in` after the load ended.
+- The update call made with the host's instance principal returns HTTP 404 `NotAuthorizedOrNotFound`, while reads of the backend and its health succeed. The controller logs the error, backs off, and leaves the flag unchanged. The same write succeeds from the OCI Cloud Shell CLI with a user's credentials. The cause is not established.
+
+When the controller logs `scale_out` or `scale_in`, the operator applies the change with the OCI CLI: `--is-backup false` for `scale_out`, `--is-backup true` for `scale_in`. The API replaces all four fields, so `--weight`, `--is-drain` and `--is-offline` take the values the backend currently has:
+
+```bash
+oci nlb backend update \
+  --network-load-balancer-id <network load balancer id> \
+  --backend-set-name <backend set name> \
+  --backend-name <backend name> \
+  --is-backup true|false \
+  --weight <current weight> \
+  --is-drain <current is_drain> \
+  --is-offline <current is_offline>
+```
 
 ## Backups
 
