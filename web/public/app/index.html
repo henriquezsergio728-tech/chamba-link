@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="es-SV">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ChambaLink · Tu cuenta</title>
+  <meta name="theme-color" content="#fefae0">
+  <link rel="icon" href="/brand/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles/tokens.css">
+  <link rel="stylesheet" href="/app/app.css">
+  <script type="module" src="/app/app.js"></script>
+</head>
+<body>
+  <div class="page">
+    <header class="top">
+      <p class="brand"><img src="/brand/mark.svg" alt="" width="45" height="24"><span>chamba<span class="brand-link">link</span></span></p>
+    </header>
+
+    <main>
+      <!-- Errors and confirmations are announced here; both stay in the page while empty so screen readers pick up changes. -->
+      <p class="alert" role="alert" data-region="error"></p>
+      <p class="notice" role="status" data-region="status"></p>
+
+      <section class="screen" data-screen="loading" aria-labelledby="t-loading">
+        <h1 id="t-loading" tabindex="-1">Cargando tu cuenta…</h1>
+      </section>
+
+      <!-- 1. Signed out -->
+      <section class="screen" data-screen="signed-out" aria-labelledby="t-signed-out" hidden>
+        <h1 id="t-signed-out" tabindex="-1">Tu cuenta en ChambaLink</h1>
+
+        <div class="tabs" role="tablist" aria-label="Ingresar o crear cuenta">
+          <button type="button" class="tab" role="tab" id="tab-login" aria-controls="panel-login" aria-selected="true">Ingresar</button>
+          <button type="button" class="tab" role="tab" id="tab-register" aria-controls="panel-register" aria-selected="false" tabindex="-1">Crear cuenta</button>
+        </div>
+
+        <div class="card" role="tabpanel" id="panel-login" aria-labelledby="tab-login">
+          <form class="form" data-form="login">
+            <div class="field">
+              <label for="login-email">Correo</label>
+              <input id="login-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+            </div>
+            <div class="field">
+              <label for="login-password">Contraseña</label>
+              <input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+            </div>
+            <button type="submit" class="button button-primary">Ingresar</button>
+          </form>
+        </div>
+
+        <div class="card" role="tabpanel" id="panel-register" aria-labelledby="tab-register" hidden>
+          <form class="form" data-form="register">
+            <div class="field">
+              <label for="register-name">Nombre que verán los demás</label>
+              <input id="register-name" name="displayName" type="text" autocomplete="name" maxlength="80" required>
+            </div>
+            <div class="field">
+              <label for="register-email">Correo</label>
+              <input id="register-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+            </div>
+            <div class="field">
+              <label for="register-password">Contraseña</label>
+              <input id="register-password" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required aria-describedby="register-password-hint">
+              <p class="hint" id="register-password-hint">De 10 a 128 caracteres.</p>
+            </div>
+            <fieldset class="roles">
+              <legend>¿Cómo vas a usar ChambaLink?</legend>
+              <label class="role-option">
+                <input type="radio" name="role" value="client" required>
+                <span><b>Cliente</b><span>Buscás a quien necesitás y agendás la cita.</span></span>
+              </label>
+              <label class="role-option">
+                <input type="radio" name="role" value="provider" required>
+                <span><b>Proveedor</b><span>Ofrecés tus servicios y confirmás las citas.</span></span>
+              </label>
+            </fieldset>
+            <button type="submit" class="button button-primary">Crear cuenta</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- 2. Second factor -->
+      <section class="screen" data-screen="mfa" aria-labelledby="t-mfa" hidden>
+        <h1 id="t-mfa" tabindex="-1">Verificación en dos pasos</h1>
+        <div class="card">
+          <form class="form" data-form="mfa">
+            <div class="field" data-mfa-field="code">
+              <label for="mfa-code">Código de 6 dígitos de tu app de autenticación</label>
+              <input id="mfa-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+            </div>
+            <div class="field" data-mfa-field="recovery" hidden>
+              <label for="mfa-recovery">Código de recuperación</label>
+              <input id="mfa-recovery" name="recoveryCode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32" aria-describedby="mfa-recovery-hint" disabled>
+              <p class="hint" id="mfa-recovery-hint">Tiene la forma xxxxx-xxxxx. Cada código sirve una sola vez.</p>
+            </div>
+            <button type="submit" class="button button-primary">Verificar</button>
+          </form>
+          <div class="row">
+            <button type="button" class="button button-quiet" data-action="mfa-toggle" aria-pressed="false">Usar un código de recuperación</button>
+            <button type="button" class="button button-quiet" data-action="mfa-restart">Volver a ingresar</button>
+          </div>
+          <p class="hint">Si el código sigue fallando, la verificación pudo haber vencido. Volvé a ingresar con tu correo y contraseña.</p>
+        </div>
+      </section>
+
+      <!-- 3. Signed in -->
+      <section class="screen" data-screen="signed-in" aria-labelledby="t-signed-in" hidden>
+        <div class="heading-row">
+          <h1 id="t-signed-in" tabindex="-1" data-field="displayName"></h1>
+          <button type="button" class="button button-quiet" data-action="logout">Cerrar sesión</button>
+        </div>
+
+        <div class="card">
+          <h2>Tus datos</h2>
+          <dl class="facts">
+            <div><dt>Correo</dt><dd data-field="email"></dd></div>
+            <div><dt>Tipo de cuenta</dt><dd><span class="role-badge" data-field="role"></span></dd></div>
+          </dl>
+        </div>
+
+        <div class="card" data-provider-profile hidden>
+          <h2>Tu perfil de proveedor</h2>
+          <p data-profile-state="loading">Cargando tu perfil…</p>
+          <p data-profile-state="empty" hidden>Todavía no tenés un perfil de proveedor.</p>
+          <dl class="facts" data-profile-state="ready" hidden>
+            <div><dt>Titular</dt><dd data-profile="headline"></dd></div>
+            <div><dt>Descripción</dt><dd data-profile="bio"></dd></div>
+            <div><dt>Departamento</dt><dd data-profile="department"></dd></div>
+            <div><dt>Municipio</dt><dd data-profile="municipality"></dd></div>
+            <div><dt>WhatsApp</dt><dd data-profile="whatsapp"></dd></div>
+            <div><dt>Última actualización</dt><dd data-profile="updatedAt"></dd></div>
+          </dl>
+        </div>
+
+        <!-- 4. Security -->
+        <div class="card" data-security aria-labelledby="t-security" role="region">
+          <h2 id="t-security" tabindex="-1">Verificación en dos pasos</h2>
+
+          <div data-mfa-state="unknown">
+            <p>Pedí un código de tu app de autenticación además de tu contraseña cada vez que ingresés. Si ya la activaste, te lo indicamos al tocar el botón.</p>
+            <button type="button" class="button button-primary" data-action="enroll">Activar verificación en dos pasos</button>
+          </div>
+
+          <div data-mfa-state="active" hidden>
+            <p><span class="state-badge">Activada</span> Tu cuenta pide un código además de tu contraseña.</p>
+            <button type="button" class="button button-danger" data-action="disable-start">Desactivar verificación en dos pasos</button>
+          </div>
+
+          <div data-mfa-state="enrolling" hidden>
+            <ol class="steps">
+              <li>
+                <p>Agregá esta clave en tu app de autenticación, escribiéndola o copiándola:</p>
+                <p class="secret" data-secret></p>
+                <div class="row">
+                  <button type="button" class="button button-quiet" data-action="copy-secret">Copiar clave</button>
+                  <a class="button button-quiet" data-otpauth href="#">Abrir en la app de autenticación</a>
+                </div>
+              </li>
+              <li>
+                <form class="form" data-form="enroll-verify">
+                  <div class="field">
+                    <label for="enroll-code">Escribí el código de 6 dígitos que muestra la app</label>
+                    <input id="enroll-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+                  </div>
+                  <div class="row">
+                    <button type="submit" class="button button-primary">Activar</button>
+                    <button type="button" class="button button-quiet" data-action="enroll-cancel">Cancelar</button>
+                  </div>
+                </form>
+              </li>
+            </ol>
+          </div>
+
+          <div data-mfa-state="recovery" hidden>
+            <p><span class="state-badge">Activada</span> Estos son tus códigos de recuperación. Se muestran solo esta vez. Cada uno sirve una vez para ingresar si no tenés tu teléfono.</p>
+            <ul class="codes" data-recovery-codes></ul>
+            <button type="button" class="button button-quiet" data-action="copy-codes">Copiar todos</button>
+            <form class="form" data-form="recovery-done">
+              <label class="check">
+                <input type="checkbox" name="saved" required>
+                <span>Ya los guardé</span>
+              </label>
+              <button type="submit" class="button button-primary">Listo</button>
+            </form>
+          </div>
+
+          <div data-mfa-state="disabling" hidden>
+            <form class="form" data-form="disable">
+              <div class="field">
+                <label for="disable-password">Contraseña</label>
+                <input id="disable-password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+              </div>
+              <div class="field">
+                <label for="disable-code">Código de 6 dígitos de tu app de autenticación</label>
+                <input id="disable-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+              </div>
+              <div class="row">
+                <button type="submit" class="button button-danger">Continuar</button>
+                <button type="button" class="button button-quiet" data-action="disable-cancel">Cancelar</button>
+              </div>
+            </form>
+          </div>
+
+          <div data-mfa-state="disable-confirm" hidden>
+            <p>Si la desactivás, tu cuenta pedirá solo la contraseña y tus códigos de recuperación dejarán de servir. ¿La desactivamos?</p>
+            <div class="row">
+              <button type="button" class="button button-danger" data-action="disable-confirm">Sí, desactivar</button>
+              <button type="button" class="button button-quiet" data-action="disable-cancel">No, dejarla activada</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <p class="fine"><a href="/">Volver a la página principal</a></p>
+    </footer>
+  </div>
+</body>
+</html>

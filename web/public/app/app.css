@@ -1,0 +1,425 @@
+/* Account pages. Reads only the semantic --color-* tokens and the scales from /styles/tokens.css; no colors are
+   defined here. Every text/background combination is a pair listed in web/test/pairs.mjs. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--text-md);
+  line-height: var(--leading-body);
+}
+
+p,
+h1,
+h2,
+dl,
+dd,
+ol,
+ul {
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.page {
+  max-width: 40rem;
+  min-height: 100svh;
+  margin: 0 auto;
+  padding: var(--space-5) var(--space-4) var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  flex: 1;
+}
+
+/* Header and footer, as on the landing page */
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: var(--text-xl);
+  letter-spacing: -0.025em;
+  line-height: 1;
+}
+
+.brand img {
+  display: block;
+}
+
+.brand-link {
+  color: var(--color-primary);
+}
+
+.foot {
+  padding-top: var(--space-5);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.fine {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.fine a,
+.hint a {
+  color: var(--color-text);
+}
+
+/* Headings */
+
+h1 {
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: var(--text-2xl);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+h2 {
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: var(--text-xl);
+  line-height: var(--leading-tight);
+  margin-bottom: var(--space-4);
+}
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* Live regions. They stay in the page while empty, without padding or border, so a new message is announced. */
+
+.alert,
+.notice {
+  border-radius: var(--radius-control);
+  padding: var(--space-3) var(--space-4);
+}
+
+.alert {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  border: var(--border-width) solid var(--color-danger);
+  font-weight: var(--weight-bold);
+}
+
+.notice {
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
+}
+
+.alert:empty,
+.notice:empty {
+  padding: 0;
+  border: 0;
+}
+
+/* Cards and forms */
+
+.card {
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.card h2 {
+  margin-bottom: 0;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+label,
+legend {
+  font-weight: var(--weight-bold);
+}
+
+input[type="email"],
+input[type="password"],
+input[type="text"] {
+  min-height: var(--touch-min);
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--color-input-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+input:user-invalid {
+  border-color: var(--color-danger);
+}
+
+.hint {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+/* Role choice */
+
+.roles {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.roles legend {
+  margin-bottom: var(--space-2);
+}
+
+.role-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 2px solid var(--color-input-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  font-weight: var(--weight-regular);
+  cursor: pointer;
+}
+
+.role-option:has(input:checked) {
+  border-color: var(--color-border-strong);
+  outline: 2px solid var(--color-border-strong);
+}
+
+.role-option:has(input:focus-visible) {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.role-option > span {
+  display: flex;
+  flex-direction: column;
+}
+
+.role-option > span > span {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.role-option input,
+.check input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0.125rem 0 0;
+  accent-color: var(--color-primary);
+  flex: none;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--touch-min);
+  cursor: pointer;
+}
+
+/* Tabs */
+
+.tabs {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.tab {
+  min-height: var(--touch-min);
+  padding: var(--space-2) var(--space-5);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+}
+
+.tab[aria-selected="true"] {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+/* Buttons */
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  padding: var(--space-2) var(--space-5);
+  border: 2px solid transparent;
+  border-radius: var(--radius-pill);
+  font: inherit;
+  font-weight: var(--weight-bold);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button-primary {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.button-danger {
+  background: var(--color-danger);
+  color: var(--color-on-danger);
+}
+
+.button-quiet {
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
+}
+
+.button:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.form > .button {
+  align-self: flex-start;
+}
+
+/* Account facts */
+
+.facts {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.facts dt {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.facts dd {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.role-badge,
+.state-badge {
+  display: inline-block;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.role-badge {
+  background: var(--color-highlight);
+  color: var(--color-on-highlight);
+}
+
+.role-badge-provider,
+.state-badge {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+/* Enrollment and recovery codes */
+
+.steps {
+  padding-left: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.steps li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.secret,
+.codes {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
+  border-radius: var(--radius-control);
+  padding: var(--space-3) var(--space-4);
+}
+
+.secret {
+  font-size: var(--text-lg);
+  letter-spacing: 0.08em;
+  word-spacing: 0.4em;
+  overflow-wrap: anywhere;
+}
+
+.codes {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: var(--space-2) var(--space-4);
+  font-size: var(--text-lg);
+}
+
+@media (min-width: 40rem) {
+  .page {
+    padding: var(--space-8) var(--space-8) var(--space-8);
+  }
+}
