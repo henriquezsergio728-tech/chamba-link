@@ -16,7 +16,7 @@ ChambaLink is a scheduling and marketplace platform for informal-economy service
 - A database-level guarantee that a provider cannot hold two overlapping pending, confirmed or completed bookings, covered by integration tests, with lapsed holds expired in the transaction that inserts the next booking.
 - A container image for the API that also ships a programmatic migrator.
 - A GitHub Actions pipeline that typechecks, migrates and tests on every pull request, builds an arm64 image, runs its migrator against a fresh Postgres, smoke-tests it, and publishes it to GitHub Container Registry from `main`.
-- Compose files for a three-host production setup, two application nodes that run the API behind a network load balancer and a database host that runs Postgres on its private address, and an nginx config on each application node that serves `chambalink.online` and `www.chambalink.online` behind the Cloudflare proxy, terminates TLS with a Cloudflare Origin CA certificate, and restores visitor addresses from `CF-Connecting-IP`.
+- Compose files for a three-host production setup, two application nodes that run the API behind a network load balancer and a database host that runs Postgres on its private address, and an nginx config on each application node that serves `chambalink.stream` and `www.chambalink.stream` behind the Cloudflare proxy, terminates TLS with a Cloudflare Origin CA certificate, and restores visitor addresses from `CF-Connecting-IP`.
 - Client addresses taken from `X-Forwarded-For` when the API's peer is a loopback or private-network proxy, covered by tests.
 
 ## Repository layout

@@ -93,7 +93,7 @@ Expected output: `600 ubuntu`.
 
 | Item | Value |
 | --- | --- |
-| Domain | `chambalink.online`, registered at GoDaddy |
+| Domain | `chambalink.stream`, registered at Cloudflare Registrar |
 | DNS | Cloudflare, Free plan |
 | Apex | `A` record to the network load balancer, proxied |
 | `www` | `CNAME` to the apex, proxied |
@@ -103,12 +103,18 @@ Because both records are proxied through Cloudflare, public DNS returns Cloudfla
 Check from outside the VM:
 
 ```bash
-dig +short NS chambalink.online
-dig +short chambalink.online A
-dig +short www.chambalink.online
+dig +short NS chambalink.stream
+dig +short chambalink.stream A
+dig +short www.chambalink.stream
 ```
 
 Expected: two `*.ns.cloudflare.com` name servers, and Cloudflare addresses for the apex and `www`.
+
+### Domain history
+
+- The previous hostname was `chambalink.online`, registered at GoDaddy. On 2026-12-05 at 06:44:06 UTC the registry record for it changed to four `awsdns` name servers, and the project had no access to the registrar account to change them back.
+- The application is now served at `chambalink.stream` and `www.chambalink.stream`, registered at Cloudflare Registrar, with DNS on Cloudflare as in the table above.
+- A new origin certificate for `chambalink.stream` and `*.chambalink.stream` was issued on 2026-12-05 and installed at the same paths as the previous one. See [TLS](#tls) and [ADR 0006](decisions/0006-cloudflare-origin-ca-certificate.md).
 
 ## TLS
 
@@ -119,7 +125,7 @@ Expected: two `*.ns.cloudflare.com` name servers, and Cloudflare addresses for t
 
 The origin certificate:
 
-- covers `chambalink.online` and a wildcard, and expires on Oct 18 2041;
+- covers `chambalink.stream` and a wildcard, and expires on 2041-12-01;
 - uses an RSA 2048 key generated on the application host with `openssl`; only the CSR was submitted to Cloudflare. The private key is on the application host and, root-only under `/etc/chambalink/secrets/` and `/etc/ssl/chambalink/`, on each node provisioned with [`ops/node/bootstrap.sh`](../ops/node/bootstrap.sh);
 - is trusted only by Cloudflare, so a client that reaches the origin directly gets an untrusted-certificate error unless it trusts Cloudflare Origin CA. From outside the application host, only Cloudflare's IPv4 ranges can reach port 443, plus the load balancer's private address for probes only; client traffic keeps its Cloudflare source address. See [Firewall](#firewall).
 
@@ -133,13 +139,13 @@ sudo stat -c '%a %U' /etc/ssl/chambalink/origin.key
 diff <(sudo openssl x509 -in /etc/ssl/chambalink/origin.pem -noout -pubkey) <(sudo openssl pkey -in /etc/ssl/chambalink/origin.key -pubout) && echo match
 ```
 
-Expected: `notAfter=Oct 18 ... 2041 GMT`, a `subjectAltName` with the apex and the wildcard, `600 root`, and `match`.
+Expected: `notAfter=Dec  1 07:22:00 2041 GMT`, a `subjectAltName` with the apex and the wildcard, `600 root`, and `match`.
 
 Check that the origin certificate validates against Cloudflare's Origin CA RSA root, on the application host:
 
 ```bash
 curl -fsS -o /tmp/origin_ca_rsa_root.pem https://developers.cloudflare.com/ssl/static/origin_ca_rsa_root.pem
-curl -sS --cacert /tmp/origin_ca_rsa_root.pem --resolve chambalink.online:443:127.0.0.1 https://chambalink.online/healthz
+curl -sS --cacert /tmp/origin_ca_rsa_root.pem --resolve chambalink.stream:443:127.0.0.1 https://chambalink.stream/healthz
 ```
 
 Expected: `{"status":"ok"}`.
@@ -283,11 +289,11 @@ Expected: `HTTP/1.1 200 OK` and the body `{"status":"ok"}`.
 Health endpoint through Cloudflare, from outside the application host:
 
 ```bash
-curl -sI http://chambalink.online/healthz
-curl -si https://chambalink.online/healthz
+curl -sI http://chambalink.stream/healthz
+curl -si https://chambalink.stream/healthz
 ```
 
-Expected: the first returns `301` with `Location: https://chambalink.online/healthz`. The second returns `HTTP/2 200`, `server: cloudflare`, a `cf-ray` header, and the body `{"status":"ok"}`.
+Expected: the first returns `301` with `Location: https://chambalink.stream/healthz`. The second returns `HTTP/2 200`, `server: cloudflare`, a `cf-ray` header, and the body `{"status":"ok"}`.
 
 Visitor address: after the request above, on the application host:
 
@@ -475,8 +481,8 @@ Expected: the `pkts` counters increase after requests through Cloudflare.
 From outside the application host, through Cloudflare:
 
 ```bash
-curl -sI https://chambalink.online/healthz
-curl -sI http://chambalink.online/healthz
+curl -sI https://chambalink.stream/healthz
+curl -sI http://chambalink.stream/healthz
 ```
 
 Expected: `HTTP/2 200` for the first; `301` with `server: cloudflare` for the second.
@@ -484,7 +490,7 @@ Expected: `HTTP/2 200` for the first; `301` with `server: cloudflare` for the se
 From outside the application host, directly to the origin, with `<application host address>` replaced by the application host's public IPv4 address:
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' --resolve chambalink.online:443:<application host address> https://chambalink.online/healthz; echo "exit=$?"
+curl -s -o /dev/null -w '%{http_code}\n' --resolve chambalink.stream:443:<application host address> https://chambalink.stream/healthz; echo "exit=$?"
 ```
 
 Expected: `000` and `exit=7` (could not connect).
@@ -494,11 +500,11 @@ After a reboot, the chain had 15 rules matching `dport 443` and 0 matching `dpor
 ### Checks that no longer work from outside the application host
 
 - Any request to the application host's address on port 80.
-- Any request to the application host's address on port 443 from an address outside Cloudflare's ranges, including `curl --cacert ... --resolve chambalink.online:443:<application host address>`. Run the origin certificate check on the application host against `127.0.0.1`, as in [TLS](#tls).
+- Any request to the application host's address on port 443 from an address outside Cloudflare's ranges, including `curl --cacert ... --resolve chambalink.stream:443:<application host address>`. Run the origin certificate check on the application host against `127.0.0.1`, as in [TLS](#tls).
 
 The exception is the load balancer's private address, which the host firewall admits for probes only.
 
-The checks on the application host against `127.0.0.1` and the checks through `chambalink.online` are unaffected.
+The checks on the application host against `127.0.0.1` and the checks through `chambalink.stream` are unaffected.
 
 ### Docker
 
@@ -951,7 +957,7 @@ This procedure has been executed once, to move the database from the application
 
    The first command ends `.env` with a newline if it lacks one; otherwise the appended `DATABASE_URL` would be glued onto the last line. `.env` is sourced in a subshell. Sourced into the login shell with `set -a`, as in the README's quick start, it would export the old `COMPOSE_FILE`, and Docker Compose gives an exported variable precedence over `.env`, so the next `docker compose` command would still use the old file list. The URL is built from the `POSTGRES_*` values in the application host's `.env`, which must match the target host's.
 
-7. From outside the VM, send a request through `https://chambalink.online` that writes, such as a registration, and check on the target host that the row is there:
+7. From outside the VM, send a request through `https://chambalink.stream` that writes, such as a registration, and check on the target host that the row is there:
 
    ```bash
    docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT event, at, request_id FROM audit_log ORDER BY id DESC LIMIT 1"'

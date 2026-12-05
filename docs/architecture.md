@@ -31,19 +31,19 @@ flowchart LR
 | API | `api/src/`, `Dockerfile` | Fastify on Node 24. Serves `GET /healthz`, `GET /v1/openapi.json`, the account and session routes, the provider and catalog routes, and the booking routes. See [API conventions](#api-conventions), [Accounts and sessions](#accounts-and-sessions), [Providers and catalog](#providers-and-catalog) and [Bookings](#bookings). |
 | Migrator | `api/src/migrate.ts` | Ships in the API image as `dist/migrate.js`. In production it runs as the `migrate` service in `deploy/app/migrate.yaml`, connected as the table owner; the API connects as `chambalink_app`. See [ADR 0013](decisions/0013-least-privilege-database-role.md). |
 | Database | `deploy/db/compose.yaml` in production, `compose.yaml` locally | `postgres:16` pinned to a digest, with the named volume `pgdata`. In production, started with `max_connections=50`, `shared_buffers=128MB` and `effective_cache_size=384MB`. |
-| Edge proxy | Cloudflare (Free plan) | DNS for `chambalink.online`; proxies the apex and `www`. Configured in the Cloudflare dashboard, not in the repo. |
+| Edge proxy | Cloudflare (Free plan) | DNS for `chambalink.stream`; proxies the apex and `www`. Configured in the Cloudflare dashboard, not in the repo. |
 | Load balancer | OCI network load balancer | TCP 443 passthrough to nginx on both application nodes. Configured in OCI, not in the repo. See [ADR 0017](decisions/0017-network-load-balancer.md). |
 | Reverse proxy | `deploy/nginx/chambalink.conf`, `deploy/nginx/cloudflare-real-ip.conf` | nginx installed on the host, not in a container. Terminates TLS and serves the landing page and the client app under `/app/` from `web/`. |
 | CI pipeline | `.github/workflows/ci.yml` | Jobs `test` and `image`. See [CI/CD](ci-cd.md). |
 | Registry | `ghcr.io/henriquezsergio728-tech/chamba-link-api` | Public, `linux/arm64` only. |
 
-Production is three hosts: the original application host and the second application node, both behind the network load balancer, and the database host. The original application host and the second application node, each an arm64 VM.Standard.A1.Flex, run nginx on the host and only the `api` container, from `compose.prod.yaml` with `deploy/app/compose.yaml`, with `DATABASE_URL` pointing at the database host. The database host, an x86_64 VM.Standard.E2.1.Micro, runs `deploy/db/compose.yaml`, which runs only Postgres and publishes 5432 on the host's private address (`DB_BIND_ADDR`). The domain `chambalink.online` is registered at GoDaddy, with DNS hosted on Cloudflare. See [Deployment](deployment.md#hosts) and [ADR 0012](decisions/0012-dedicated-database-host.md).
+Production is three hosts: the original application host and the second application node, both behind the network load balancer, and the database host. The original application host and the second application node, each an arm64 VM.Standard.A1.Flex, run nginx on the host and only the `api` container, from `compose.prod.yaml` with `deploy/app/compose.yaml`, with `DATABASE_URL` pointing at the database host. The database host, an x86_64 VM.Standard.E2.1.Micro, runs `deploy/db/compose.yaml`, which runs only Postgres and publishes 5432 on the host's private address (`DB_BIND_ADDR`). The domain `chambalink.stream` is registered at Cloudflare Registrar, with DNS hosted on Cloudflare. See [Deployment](deployment.md#hosts) and [ADR 0012](decisions/0012-dedicated-database-host.md).
 
 `compose.yaml` with `compose.prod.yaml` also runs `db` and `api` together on one host, where the API reaches Postgres at `db:5432`. Production does not use that combination.
 
 ## Request path
 
-1. A client resolves `chambalink.online` or `www.chambalink.online` to Cloudflare addresses. `www` is a CNAME to the apex, and both records are proxied.
+1. A client resolves `chambalink.stream` or `www.chambalink.stream` to Cloudflare addresses. `www` is a CNAME to the apex, and both records are proxied.
 2. Cloudflare terminates the client's TLS connection. With Always Use HTTPS on, Cloudflare answers plain HTTP requests with a `301` redirect to HTTPS.
 3. Cloudflare connects to the network load balancer on port 443 over IPv4. The load balancer passes the TCP connection through to nginx on one of the two application nodes, chosen by a hash of the 5-tuple. It does not terminate TLS or add a proxy protocol header, and it preserves the source address, so nginx sees the Cloudflare edge address. Cloudflare validates the origin certificate that nginx presents (SSL/TLS mode Full (strict)). See [ADR 0017](decisions/0017-network-load-balancer.md).
 4. nginx terminates TLS with a Cloudflare Origin CA certificate. For peers in Cloudflare's published ranges it replaces `$remote_addr` with the `CF-Connecting-IP` header (`deploy/nginx/cloudflare-real-ip.conf`).
@@ -60,7 +60,7 @@ The application host has no IPv6 address. Cloudflare serves clients over IPv4 an
 `deploy/nginx/chambalink.conf` holds an `upstream` block, `chambalink_api` with `server 127.0.0.1:3000`, `keepalive 64` and `keepalive_timeout 30s`, and one server block:
 
 - `listen 80 default_server` and `listen 443 ssl http2`, each for IPv4 and IPv6.
-- `server_name chambalink.online www.chambalink.online`. `www` is not redirected to the apex.
+- `server_name chambalink.stream www.chambalink.stream`. `www` is not redirected to the apex.
 - `ssl_certificate /etc/ssl/chambalink/origin.pem`, `ssl_certificate_key /etc/ssl/chambalink/origin.key`, `ssl_protocols TLSv1.2 TLSv1.3`.
 - `location = /`, which serves `/opt/chambalink/web/public/index.html` with a `Content-Security-Policy` that allows only same-origin styles and images, `X-Content-Type-Options nosniff` and `Referrer-Policy strict-origin-when-cross-origin`.
 - `location = /landing.css` from `/opt/chambalink/web/public`, and `location = /styles/tokens.css` and `location ~ ^/brand/[a-z-]+\.svg$` from `/opt/chambalink/web/src`. Other files under `web/src/brand/` are not served.
