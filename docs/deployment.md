@@ -740,7 +740,7 @@ The log holds no API message and no work request id, so it holds no OCID.
 
 Measured on the original application host; see [ADR 0018](decisions/0018-standby-activation-autoscaling.md#status-and-known-limitation):
 
-- With 1000 requests per second sent to the single active node, the controller logged `scale_out` within about 10 s of the load starting, and decided `scale_in` after the load ended.
+- With 1000 requests per second sent to the single active node, the controller logged `scale_out` about 30 s after the load started, when the 30 s mean first passed the 0.70 threshold (0.74), and decided `scale_in` after the load ended.
 - The update call made with the host's instance principal returns HTTP 404 `NotAuthorizedOrNotFound`, while reads of the backend and its health succeed. The controller logs the error, backs off, and leaves the flag unchanged. The same write succeeds from the OCI Cloud Shell CLI with a user's credentials. The cause is not established.
 
 When the controller logs `scale_out` or `scale_in`, the operator applies the change with the OCI CLI: `--is-backup false` for `scale_out`, `--is-backup true` for `scale_in`. The API replaces all four fields, so `--weight`, `--is-drain` and `--is-offline` take the values the backend currently has:
