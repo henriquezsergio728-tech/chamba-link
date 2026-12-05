@@ -1,6 +1,6 @@
-// The two-step verification panel of the signed-in screen.
+// The two-step verification panel of the #/account view.
 //
-// The API has no read-only status route: POST /v1/auth/mfa/enroll starts an enrollment, and enroll/verify and
+// The API has no read-only status route: api.enroll starts an enrollment, and enroll/verify and
 // disable count against a rate limit. So the panel starts in "unknown" unless this page already knows the answer,
 // and learns the state from what the API says when the user acts.
 
