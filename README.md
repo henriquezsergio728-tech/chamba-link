@@ -8,6 +8,7 @@ ChambaLink is a scheduling and marketplace platform for informal-economy service
 
 - A Fastify API on Node 24 and TypeScript that serves `GET /healthz` and its generated OpenAPI document at `GET /v1/openapi.json`, returns errors as RFC 9457 problem details, tags every response with `x-request-id`, validates its environment at startup and shuts down cleanly on `SIGTERM`.
 - Email and password accounts with argon2id password hashes, 30-day cookie sessions stored as token hashes, an append-only audit log of registrations, logins and logouts, and Postgres-backed rate limits on registration and login, served at `POST /v1/auth/register`, `POST /v1/auth/login`, `POST /v1/auth/logout` and `GET /v1/me`.
+- Optional TOTP multi-factor authentication with single-use recovery codes, served at `POST /v1/auth/mfa/enroll`, `POST /v1/auth/mfa/enroll/verify`, `POST /v1/auth/mfa/login` and `POST /v1/auth/mfa/disable`. See [ADR 0019](docs/decisions/0019-totp-mfa.md).
 - Provider profiles, service catalogs, weekly availability and time off, managed by provider accounts under `/v1/providers/me`, with a WhatsApp `wa.me` link built from the provider's number.
 - A public catalog at `GET /v1/services` with category, department and title filters, keyset pagination and `ETag` caching, public provider pages at `GET /v1/providers/:id`, and free slots computed from availability, time off and bookings at `GET /v1/providers/:id/slots`, in the fixed timezone `America/El_Salvador`.
 - A Postgres 16 schema, managed with Drizzle, with `accounts`, `account_credentials`, `sessions`, `audit_log`, `rate_limits`, `provider_profiles`, `services`, `availability_rules`, `time_off` and `bookings` tables.
@@ -31,7 +32,7 @@ ChambaLink is a scheduling and marketplace platform for informal-economy service
 │   │   ├── errors.ts         AppError and problem+json error handlers
 │   │   ├── audit.ts          Audit log writer
 │   │   ├── rate-limit.ts     Fixed-window rate limits stored in Postgres
-│   │   ├── auth/             Password hashing, sessions and account routes
+│   │   ├── auth/             Password hashing, sessions, TOTP and account routes
 │   │   ├── providers/        Provider profile, services, availability and time-off routes
 │   │   ├── catalog/          Public catalog, provider page and slot routes, slot algorithm, cache headers
 │   │   ├── bookings/         Booking routes, transitions and the expiry of lapsed holds
@@ -116,7 +117,7 @@ pnpm typecheck
 pnpm test
 ```
 
-The booking, database plugin, auth, rate-limit, provider, catalog and bookings route tests need the database to be running and migrated.
+The booking, database plugin, auth, MFA, app role, rate-limit, provider, catalog and bookings route tests need the database to be running and migrated.
 
 ## Documentation
 
@@ -145,6 +146,7 @@ The booking, database plugin, auth, rate-limit, provider, catalog and bookings r
   - [0016 Application node provisioning](docs/decisions/0016-application-node-provisioning.md)
   - [0017 Network load balancer in front of the application nodes](docs/decisions/0017-network-load-balancer.md)
   - [0018 Autoscaling by load-driven activation of a standby backend](docs/decisions/0018-standby-activation-autoscaling.md)
+  - [0019 Optional TOTP multi-factor authentication](docs/decisions/0019-totp-mfa.md)
 
 ## License
 

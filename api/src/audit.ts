@@ -23,9 +23,14 @@ export type AuditEvent =
   | "booking.cancelled"
   | "booking.completed"
   | "booking.expired"
-  | "booking.rate_limited";
+  | "booking.rate_limited"
+  | "mfa.enrolled"
+  | "mfa.disabled"
+  | "mfa.login.failed"
+  | "mfa.recovery_used";
 
-// Appends one row to audit_log. Callers must not pass passwords, tokens or the raw email of an unknown account.
+// Appends one row to audit_log. Callers must not pass passwords, tokens or the raw email of an unknown account, nor
+// TOTP secrets, codes or recovery codes.
 // Provider and booking events carry ids only in metadata, never text a provider or client wrote.
 export async function audit(
   db: Queryable,

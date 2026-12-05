@@ -174,3 +174,87 @@ test("the role cannot create tables, truncate, read migration history or create 
   await rejects("SELECT * FROM drizzle.__drizzle_migrations", /permission denied for schema drizzle/);
   await rejects("CREATE EXTENSION pgcrypto", /permission denied to create extension "pgcrypto"/);
 });
+
+// The MFA tables, from migration 20261202214614_mfa-totp. Table-level and column-level grants are read from the
+// catalogs, so a grant added or dropped later fails here.
+async function grants(table: string) {
+  const { rows: tableRows } = await pool.query(
+    `SELECT a.privilege_type FROM pg_class c, aclexplode(c.relacl) a
+     WHERE c.oid = $1::regclass AND a.grantee = $2::regrole ORDER BY 1`,
+    [`public.${table}`, APP_ROLE],
+  );
+  const { rows: columnRows } = await pool.query(
+    `SELECT att.attname || ':' || a.privilege_type AS grant FROM pg_attribute att, aclexplode(att.attacl) a
+     WHERE att.attrelid = $1::regclass AND a.grantee = $2::regrole ORDER BY 1`,
+    [`public.${table}`, APP_ROLE],
+  );
+  return { table: tableRows.map((r) => r.privilege_type as string), columns: columnRows.map((r) => r.grant as string) };
+}
+
+test.each([
+  ["account_mfa", ["activated_at:UPDATE", "last_used_step:UPDATE", "status:UPDATE"]],
+  ["account_recovery_codes", ["used_at:UPDATE"]],
+  ["mfa_challenges", ["attempts:UPDATE"]],
+])("the role has exactly SELECT, INSERT and DELETE on %s, and UPDATE only on the columns the API writes", async (table, columns) => {
+  expect(await grants(table)).toEqual({ table: ["DELETE", "INSERT", "SELECT"], columns });
+});
+
+const withAccount = async (db: pg.PoolClient) => {
+  const { rows } = await db.query("INSERT INTO accounts (role, display_name) VALUES ('client', 'role check') RETURNING id");
+  return rows[0].id as string;
+};
+
+const withFactor = async (db: pg.PoolClient) => {
+  const id = await withAccount(db);
+  await db.query("INSERT INTO account_mfa (account_id, secret) VALUES ($1, 'JBSWY3DPEHPK3PXP')", [id]);
+  return id;
+};
+
+test("the role can insert, read and delete account_mfa, and update only status, activated_at and last_used_step", async () => {
+  expect(await attempt(withFactor, (id) => ["SELECT secret FROM account_mfa WHERE account_id = $1", [id]])).toBeNull();
+  expect(
+    await attempt(withFactor, (id) => [
+      "UPDATE account_mfa SET status = 'active', activated_at = now(), last_used_step = 1 WHERE account_id = $1 AND (last_used_step IS NULL OR last_used_step < 1) RETURNING account_id",
+      [id],
+    ]),
+  ).toBeNull();
+  expect(await attempt(withFactor, (id) => ["DELETE FROM account_mfa WHERE account_id = $1", [id]])).toBeNull();
+  for (const column of ["secret = 'AAAA'", "account_id = gen_random_uuid()", "created_at = now()"]) {
+    expect(await attempt(withFactor, (id) => [`UPDATE account_mfa SET ${column} WHERE account_id = $1`, [id]])).toMatch(/permission denied for table account_mfa/);
+  }
+});
+
+const withRecoveryCode = async (db: pg.PoolClient) => {
+  const id = await withAccount(db);
+  const { rows } = await db.query("INSERT INTO account_recovery_codes (account_id, code_hash) VALUES ($1, 'h') RETURNING id", [id]);
+  return rows[0].id as string;
+};
+
+test("the role can insert, read and delete recovery codes, and update only used_at", async () => {
+  expect(await attempt(withRecoveryCode, (id) => ["UPDATE account_recovery_codes SET used_at = now() WHERE id = $1 AND used_at IS NULL RETURNING id", [id]])).toBeNull();
+  expect(await attempt(withRecoveryCode, (id) => ["DELETE FROM account_recovery_codes WHERE id = $1", [id]])).toBeNull();
+  for (const column of ["code_hash = 'x'", "account_id = gen_random_uuid()", "created_at = now()", "id = gen_random_uuid()"]) {
+    expect(await attempt(withRecoveryCode, (id) => [`UPDATE account_recovery_codes SET ${column} WHERE id = $1`, [id]])).toMatch(
+      /permission denied for table account_recovery_codes/,
+    );
+  }
+});
+
+const withChallenge = async (db: pg.PoolClient) => {
+  const id = await withAccount(db);
+  const { rows } = await db.query("INSERT INTO mfa_challenges (account_id, token_hash, expires_at) VALUES ($1, 't', now() + interval '5 minutes') RETURNING id", [id]);
+  return rows[0].id as string;
+};
+
+test("the role can insert, read and delete MFA challenges, and update only attempts", async () => {
+  expect(await attempt(withChallenge, (id) => ["UPDATE mfa_challenges SET attempts = attempts + 1 WHERE id = $1 AND attempts < 5 RETURNING account_id, attempts", [id]])).toBeNull();
+  expect(await attempt(withChallenge, (id) => ["DELETE FROM mfa_challenges WHERE id = $1 RETURNING id", [id]])).toBeNull();
+  for (const column of ["token_hash = 'x'", "expires_at = now() + interval '1 day'", "account_id = gen_random_uuid()", "created_at = now()", "id = gen_random_uuid()"]) {
+    expect(await attempt(withChallenge, (id) => [`UPDATE mfa_challenges SET ${column} WHERE id = $1`, [id]])).toMatch(/permission denied for table mfa_challenges/);
+  }
+});
+
+test.each(["account_mfa", "account_recovery_codes", "mfa_challenges"])("the role cannot truncate or drop %s", async (table) => {
+  await rejects(`TRUNCATE ${table}`, new RegExp(`permission denied for table ${table}`));
+  await rejects(`DROP TABLE ${table}`, new RegExp(`must be owner of table ${table}`));
+});

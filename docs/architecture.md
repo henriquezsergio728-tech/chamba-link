@@ -127,23 +127,32 @@ Recorded in [ADR 0009](decisions/0009-accounts-and-sessions.md). The routes are 
 | Route | Session required | Success |
 | --- | --- | --- |
 | `POST /v1/auth/register` | No | `201 {account}`, sets the `session` cookie |
-| `POST /v1/auth/login` | No | `200 {account}`, sets the `session` cookie |
+| `POST /v1/auth/login` | No | `200 {account}`, sets the `session` cookie; for an account with MFA, `200 {mfaRequired: true, mfaToken}` without a cookie |
 | `POST /v1/auth/logout` | No | `204`, clears the cookie |
 | `GET /v1/me` | Yes | `200 {account}` |
+| `POST /v1/auth/mfa/enroll` | Yes | `200 {secret, otpauthUri}`; the factor is pending |
+| `POST /v1/auth/mfa/enroll/verify` | Yes | `200 {recoveryCodes}`, 10 codes shown only here; the factor is active |
+| `POST /v1/auth/mfa/login` | No | `200 {account}`, sets the `session` cookie; takes `mfaToken` with `code` or `recoveryCode` |
+| `POST /v1/auth/mfa/disable` | Yes | `204`; takes `password` and `code` |
 
 `account` is `{id, role, displayName, email}`. Every response from these routes, including errors, carries `Cache-Control: no-store`.
 
 - `api/src/auth/session.ts` registers `@fastify/cookie`, decorates `request.account` (`null` by default), and exports the `requireAccount` preHandler. It hashes the cookie value with SHA-256, looks the hash up in `sessions` with `expires_at` in the future, and sets `request.account`, or answers `401` with code `UNAUTHENTICATED`. The OpenAPI document declares the cookie as the `apiKey` security scheme `cookieAuth`, used by `GET /v1/me`.
 - `api/src/auth/password.ts` hashes passwords with argon2id from `node:crypto`.
+- `api/src/auth/totp.ts` computes and checks TOTP codes (HMAC-SHA1, 6 digits, 30-second step, one step either side) with `node:crypto`, and `api/src/auth/mfa.ts` holds the factor, recovery code and challenge queries. See [ADR 0019](decisions/0019-totp-mfa.md).
 - `api/src/audit.ts` appends rows to `audit_log`. See [Data model](data-model.md#audit_log).
 
 | Error | Status | `code` |
 | --- | --- | --- |
 | Wrong password or unknown email at login | `401` | `INVALID_CREDENTIALS` |
+| Unknown, expired or exhausted `mfaToken`, wrong or replayed code, used recovery code; wrong password or code at disable | `401` | `INVALID_CREDENTIALS` |
+| Enroll or verify with an active factor | `409` | `MFA_ALREADY_ENABLED` |
+| Verify without a pending factor | `409` | `MFA_ENROLLMENT_REQUIRED` |
+| Disable without an active factor | `409` | `MFA_NOT_ENABLED` |
 | Missing, unknown or expired session | `401` | `UNAUTHENTICATED` |
 | Email already registered, in any letter case | `409` | `EMAIL_TAKEN` |
 | Body fails the schema | `400` | none; `errors` lists each problem |
-| Rate limit reached on register or login | `429` | `RATE_LIMITED`; `retryAfterSeconds` and the `Retry-After` header give the seconds until the window ends |
+| Rate limit reached on register, login, MFA login, verify or disable | `429` | `RATE_LIMITED`; `retryAfterSeconds` and the `Retry-After` header give the seconds until the window ends |
 
 The `session` cookie is `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age=2592000` (30 days), and `Secure` when `NODE_ENV` is `production`.
 
@@ -157,6 +166,8 @@ Recorded in [ADR 0010](decisions/0010-rate-limiting.md). `api/src/rate-limit.ts`
 | `LOGIN_IP` | `POST /v1/auth/login`, per client address | 30 per 15 minutes |
 | `LOGIN_EMAIL` | Failed `POST /v1/auth/login` attempts, per lowercased email | 10 per 15 minutes |
 | `BOOKING_CLIENT` | `POST /v1/bookings`, per client account | 20 per hour |
+| `MFA_LOGIN_IP` | `POST /v1/auth/mfa/login`, per client address | 30 per 15 minutes |
+| `MFA_IP` | `POST /v1/auth/mfa/enroll/verify` and `POST /v1/auth/mfa/disable` together, per client address | 10 per 15 minutes |
 
 - The client address is `request.ip`; an IPv6 address counts by its /64, and an IPv4-mapped IPv6 address as IPv4.
 - Requests rejected by schema validation are not counted.
