@@ -47,7 +47,7 @@ See [Deployment](../deployment.md#standby-activation-controller).
 
 ## Status and known limitation
 
-**The decision logic is verified live.** With a load of 1000 requests per second sent to the single active node, the controller logged `scale_out` within about 10 s of the load starting, and decided `scale_in` after the load ended.
+**The decision logic is verified live.** With a load of 1000 requests per second sent to the single active node, the controller logged `scale_out` about 30 s after the load started, when the 30 s mean first passed the 0.70 threshold (0.74), and decided `scale_in` after the load ended.
 
 **Applying the decision fails.** The `UpdateBackend` call made with the original application host's instance principal returns HTTP 404 `NotAuthorizedOrNotFound`. `GetBackend` and `GetBackendHealth` succeed with the same principal. On this error the controller fails static with backoff, as described above, and the backend's flag does not change.
 
