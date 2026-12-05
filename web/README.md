@@ -10,7 +10,7 @@ Brand assets, design tokens, the static landing page and the client app for the 
 | `src/brand/mark-reversed.svg` | Logo mark, cream and maize links, for the Monte and Añil backgrounds. |
 | `src/brand/icon.svg` | App icon and favicon source: the reversed mark on an Añil rounded square. |
 | `public/index.html` | Landing page served at `/`. Static HTML, no scripts. |
-| `public/landing.css` | Styles for the landing page. Uses only `--color-*`, `--cat-*` and `--status-*` tokens, no color values of its own. |
+| `public/landing.css` | Styles for the landing page. Uses only tokens from `styles/tokens.css` (`--color-*`, `--cat-*`, spacing, radius and type), no color values of its own. |
 | `public/app/` | The client app served at `/app/`. See [Client app](#client-app). |
 | `test/app.test.mjs` | Checks the client app's files against the API and the CSP; see [Test](#test). |
 | `test/app-logic.test.mjs` | Unit tests for the app's pure modules: prices, slot grouping, availability checks, hash routes, query strings, booking actions and timezone conversion. |
